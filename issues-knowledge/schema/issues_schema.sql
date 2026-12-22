@@ -1583,6 +1583,75 @@ CREATE FUNCTION fn_can_read_project(p_member uuid, p_project uuid) RETURNS boole
                  AND fn_can_read_team(p_member, pt.team_id))
 $$;
 
+-- =============================================================================
+-- 16c. VISTAS: lo que el módulo expone al motor común de plataforma
+-- =============================================================================
+-- El motor (platform.saved_view) valida y guarda vistas; el módulo declara qué se lista, con qué
+-- campos y capacidades, y cómo se decide la lectura de un equipo. Editar desde una vista es siempre
+-- un comando del módulo (edit_command): el estado se cambia con una transición, nunca en la celda.
+INSERT INTO platform.view_entity(code, module, name, read_permission, scope_type, scope_read_check, layouts) VALUES
+  ('issues.issue',   'issues', 'Issues',    'issues.issue.read', 'issues.team', 'issues.fn_can_read_team',
+   ARRAY['list', 'table', 'board', 'calendar', 'chart']),
+  ('issues.project', 'issues', 'Proyectos', 'issues.issue.read', 'issues.team', 'issues.fn_can_read_team',
+   ARRAY['list', 'table', 'board', 'timeline']);
+INSERT INTO platform.view_field(entity_code, code, name, data_type, source, filterable, sortable, groupable, aggregable, edit_command)
+VALUES
+  ('issues.issue', 'key',             'Clave',             'text',          'computed', true,  true,  false, false, NULL),
+  ('issues.issue', 'title',           'Título',            'text',          'column',   true,  true,  false, false, 'issues.update_fields'),
+  ('issues.issue', 'status',          'Estado',            'single_select', 'column',   true,  true,  true,  false, 'issues.transition'),
+  ('issues.issue', 'status_category', 'Categoría',         'single_select', 'column',   true,  true,  true,  false, NULL),
+  ('issues.issue', 'type',            'Tipo',              'single_select', 'column',   true,  true,  true,  false, 'issues.update_fields'),
+  ('issues.issue', 'priority',        'Prioridad',         'single_select', 'column',   true,  true,  true,  false, 'issues.update_fields'),
+  ('issues.issue', 'assignee',        'Responsable',       'person',        'column',   true,  true,  true,  false, 'issues.assign'),
+  ('issues.issue', 'reporter',        'Reportado por',     'person',        'column',   true,  true,  true,  false, NULL),
+  ('issues.issue', 'reviewer',        'Revisor',           'person',        'column',   true,  true,  true,  false, 'issues.set_reviewer'),
+  ('issues.issue', 'team',            'Equipo',            'relation',      'column',   true,  true,  true,  false, 'issues.move_to_team'),
+  ('issues.issue', 'project',         'Proyecto',          'relation',      'column',   true,  true,  true,  false, 'issues.update_fields'),
+  ('issues.issue', 'milestone',       'Hito',              'relation',      'column',   true,  true,  true,  false, 'issues.update_fields'),
+  ('issues.issue', 'cycle',           'Ciclo',             'relation',      'computed', true,  true,  true,  false, 'issues.plan_cycle'),
+  ('issues.issue', 'labels',          'Etiquetas',         'multi_select',  'column',   true,  false, true,  false, 'issues.update_fields'),
+  ('issues.issue', 'estimate',        'Estimación',        'number',        'column',   true,  true,  false, true,  'issues.update_fields'),
+  ('issues.issue', 'due_date',        'Fecha límite',      'date',          'column',   true,  true,  true,  false, 'issues.update_fields'),
+  ('issues.issue', 'blocked',         'Bloqueado',         'boolean',       'computed', true,  false, true,  false, NULL),
+  ('issues.issue', 'rank',            'Orden manual',      'text',          'column',   false, true,  false, false, 'issues.rank'),
+  ('issues.issue', 'created_at',      'Creado',            'datetime',      'column',   true,  true,  false, false, NULL),
+  ('issues.issue', 'resolved_at',     'Resuelto',          'datetime',      'column',   true,  true,  false, false, NULL),
+  ('issues.project', 'name',          'Nombre',            'text',          'column',   true,  true,  false, false, 'issues.update_project'),
+  ('issues.project', 'status',        'Estado',            'single_select', 'column',   true,  true,  true,  false, 'issues.update_project'),
+  ('issues.project', 'health',        'Salud',             'single_select', 'computed', true,  true,  true,  false, NULL),
+  ('issues.project', 'owner',         'Responsable',       'person',        'column',   true,  true,  true,  false, 'issues.update_project'),
+  ('issues.project', 'teams',         'Equipos',           'multi_select',  'computed', true,  false, true,  false, NULL),
+  ('issues.project', 'starts_on',     'Inicio',            'date',          'column',   true,  true,  true,  false, 'issues.update_project'),
+  ('issues.project', 'target_on',     'Fecha objetivo',    'date',          'column',   true,  true,  true,  false, 'issues.update_project'),
+  ('issues.project', 'progress',      'Avance',            'number',        'computed', true,  true,  false, true,  NULL);
+
+-- Los líderes publican vistas para su equipo
+INSERT INTO platform.role_permission(role_id, permission_code)
+SELECT id, 'platform.view.publish' FROM platform.role WHERE code = 'team_lead' ON CONFLICT DO NOTHING;
+
+-- Cada campo configurable de un tipo es un campo del catálogo (cf.<clave>): se puede mostrar, filtrar,
+-- ordenar y agrupar. La misma clave en dos tipos debe tener el mismo tipo de dato.
+CREATE FUNCTION trg_issue_type_view_fields() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE k text; d jsonb; t text;
+BEGIN
+  FOR k, d IN SELECT * FROM jsonb_each(coalesce(NEW.fields_schema->'properties', '{}')) LOOP
+    t := CASE
+           WHEN d ? 'enum' THEN 'single_select'
+           WHEN d->>'type' = 'array' AND d->'items' ? 'enum' THEN 'multi_select'
+           WHEN d->>'type' = 'string' AND d->>'format' = 'date' THEN 'date'
+           WHEN d->>'type' IN ('number', 'integer') THEN 'number'
+           WHEN d->>'type' = 'boolean' THEN 'boolean'
+           ELSE 'text' END;
+    INSERT INTO platform.view_field(entity_code, code, name, data_type, source, sortable, groupable, aggregable, edit_command)
+    VALUES ('issues.issue', 'cf.' || k, coalesce(d->>'title', k), t, 'custom', t <> 'multi_select',
+            t IN ('single_select', 'multi_select', 'boolean', 'date'), t = 'number', 'issues.update_fields')
+    ON CONFLICT (entity_code, code) DO UPDATE SET data_type = EXCLUDED.data_type, retired_at = NULL;
+  END LOOP;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER issue_type_view_fields AFTER INSERT OR UPDATE OF fields_schema ON issue_type
+  FOR EACH ROW EXECUTE FUNCTION trg_issue_type_view_fields();
+
 -- Cada función resuelve sus tablas en su propio schema, sin depender del search_path de quien llama
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

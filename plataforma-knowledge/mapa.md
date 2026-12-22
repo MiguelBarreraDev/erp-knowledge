@@ -29,6 +29,7 @@ nivel 0 de cada mapa de módulo.
 | 2 | Autorización | ¿Qué puede ver y hacer, dónde? | 0, 1 |
 | 3 | Eventos y auditoría | ¿Qué pasó, quién lo hizo y quién se entera? | 0 |
 | 4 | Configuración | ¿Cómo se ajusta sin código, y quién lo decide? | 2 |
+| 4b | Vistas y listados | ¿Cómo se lista, filtra y guarda cualquier entidad? | 2, 4 |
 | 5 | Operación | ¿Cómo se aprovisiona, migra, respalda y busca en N bases? | Todo |
 | Transversal | Módulos del ERP | Registran permisos, alcances, roles y eventos | 2, 3 |
 
@@ -68,6 +69,14 @@ nivel 0 de cada mapa de módulo.
 - **Detalle:** [configurabilidad.md](configurabilidad.md) (esqueleto).
 - **Tablas:** `platform_setting`; cada módulo guarda sus catálogos y configuraciones.
 
+### Nivel 4b. Vistas y listados
+
+- **Conceptos:** catálogo de campos, tipos de vista, filtro en árbol, vistas guardadas por alcance,
+  seguridad por columna, edición por comandos.
+- **Detalle:** [vistas.md](vistas.md).
+- **Tablas:** `view_entity`, `view_field`, `saved_view`. **Funciones:** `fn_view_definition_error`,
+  `fn_can_read_view`, `fn_visible_fields`, `fn_view_for`; vista `v_saved_view_stale`.
+
 ### Nivel 5. Operación
 
 - **Conceptos:** aprovisionamiento, migraciones orquestadas, respaldo por tenant, pooler, archivos.
@@ -105,6 +114,7 @@ Consola del proveedor (BD maestra)
 | Acceso excepcional | Privileged Identity Management | — | — | — |
 | Eventos | Dataverse events, Service Bus | Platform events | Webhooks | Bus |
 | Auditoría | Audit log | Setup Audit Trail | Audit log | Mail tracking (parcial) |
+| Vistas | Views (Dataverse) | List views, field-level security | Filtros guardados | Vistas y filtros guardados |
 
 Vocabulario término a término en [glosario.md](glosario.md#equivalencias).
 
@@ -116,7 +126,7 @@ Vocabulario término a término en [glosario.md](glosario.md#equivalencias).
 2. [identidad-y-tenants.md](identidad-y-tenants.md) y [autorizacion.md](autorizacion.md).
 3. [schema/](schema/README.md): cargarlo y correr las pruebas.
 4. [eventos-y-operacion.md](eventos-y-operacion.md).
-5. [configurabilidad.md](configurabilidad.md).
+5. [configurabilidad.md](configurabilidad.md) y [vistas.md](vistas.md).
 
 El primer módulo en producción usa la plataforma completa en sus tablas, aunque la pantalla de
 administración empiece básica: agregar `tenant_id`, alcances o tipos de miembro después es una
@@ -134,3 +144,5 @@ migración en N bases.
 - Retención del audit log y purga (`AUDIT_RETENTION_DAYS` está marcado «verificar»).
 - Aprobaciones genéricas de plataforma (por monto, por jefe) compartidas entre módulos.
 - Numeración de documentos y series como servicio común.
+- Vistas: exportación auditada, campos calculados entre entidades y tiempo real (ver
+  [vistas.md › Niveles](vistas.md#niveles-de-complejidad)).

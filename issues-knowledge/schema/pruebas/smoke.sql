@@ -159,3 +159,36 @@ INSERT INTO project_team(project_id, team_id) SELECT id, prueba.t('LEG') FROM p;
 SELECT q.name AS proyecto, fn_can_read_project(prueba.m('max'), q.id) AS max_lo_ve,
        fn_can_read_project(prueba.m('pia'), q.id) AS pia_lo_ve
 FROM project q WHERE q.name IN ('Cierre contable', 'Auditoría interna') ORDER BY q.name;
+
+\echo '== 10. Vistas: el módulo declara su catálogo; el motor de plataforma valida y guarda'
+SELECT code AS campo, data_type AS tipo, groupable AS agrupable, aggregable AS sumable
+FROM platform.view_field WHERE entity_code = 'issues.issue' AND source = 'custom' ORDER BY code;
+SELECT caso, coalesce(split_part(platform.fn_view_definition_error(ent, layout, def::jsonb), ':', 1), 'válida') AS resultado
+FROM (VALUES
+  ('Tablero por estado, solo mis issues',  'issues.issue', 'board',
+   '{"group_by":"status","filter":{"field":"assignee","op":"in","value":["me"]},"sort":[{"field":"rank","dir":"asc"}]}'),
+  ('Tablero por etiquetas (varios valores)', 'issues.issue', 'board', '{"group_by":"labels"}'),
+  ('Calendario por fecha límite',          'issues.issue', 'calendar', '{"date_field":"due_date"}'),
+  ('Línea de tiempo de issues',            'issues.issue', 'timeline', '{"start_field":"created_at","end_field":"due_date"}'),
+  ('Línea de tiempo de proyectos',         'issues.project', 'timeline', '{"start_field":"starts_on","end_field":"target_on"}'),
+  ('Gráfico: estimación por prioridad',    'issues.issue', 'chart', '{"group_by":"priority","measure":{"agg":"sum","field":"estimate"}}'),
+  ('Solicitudes agrupadas por motivo',     'issues.issue', 'table', '{"group_by":"cf.purpose","columns":["key","title","cf.purpose","cf.copies"]}'),
+  ('Filtrar por un orden manual',          'issues.issue', 'list', '{"filter":{"field":"rank","op":"eq","value":"a"}}')
+) t(caso, ent, layout, def);
+SELECT set_config('app.member_id', prueba.m('lia')::text, false) \gset
+INSERT INTO platform.saved_view(entity_code, name, layout, definition, owner_id, visibility, scope_type, scope_id, is_default)
+VALUES ('issues.issue', 'Tablero de SOP', 'board', '{"group_by":"status","sort":[{"field":"rank","dir":"asc"}]}',
+        prueba.m('lia'), 'scope', 'issues.team', prueba.t('SOP'), true) RETURNING id AS v_sop \gset
+SELECT set_config('app.member_id', prueba.m('pia')::text, false) \gset
+INSERT INTO platform.saved_view(entity_code, name, layout, definition, owner_id, visibility, scope_type, scope_id)
+VALUES ('issues.issue', 'Contratos por vencer', 'calendar', '{"date_field":"due_date"}',
+        prueba.m('pia'), 'scope', 'issues.team', prueba.t('LEG')) RETURNING id AS v_leg \gset
+SELECT set_config('app.member_id', prueba.m('max')::text, false) \gset
+SELECT 'Max publica una vista para SOP (es miembro, no líder)' AS caso,
+       pg_temp.falla(format('INSERT INTO platform.saved_view(entity_code, name, layout, owner_id, visibility, scope_type, scope_id)
+                             VALUES (%L, %L, %L, %L, %L, %L, %L)', 'issues.issue', 'Mía para todos', 'list',
+                            prueba.m('max'), 'scope', 'issues.team', prueba.t('SOP'))) AS resultado;
+SELECT set_config('app.member_id', '', false) \gset
+SELECT v.name AS vista, platform.fn_can_read_view(prueba.m('max'), v.id) AS max,
+       platform.fn_can_read_view(prueba.m('eva'), v.id) AS eva, platform.fn_can_read_view(prueba.m('gus'), v.id) AS gus
+FROM platform.saved_view v WHERE v.id IN (:'v_sop', :'v_leg') ORDER BY v.name;

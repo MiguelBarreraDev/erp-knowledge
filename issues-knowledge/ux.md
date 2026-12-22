@@ -140,7 +140,10 @@ La interfaz pregunta al backend qué acciones están disponibles para cada issue
 - **Filtros con chips** (campo, operador, valor), sin lenguaje de consulta al inicio. Atajos: «yo»,
   «sin asignar», «esta semana».
 - **Vistas guardadas:** filtro, orden, agrupación y modo; personales por defecto, publicables al
-  equipo. La URL refleja el filtro.
+  equipo por su líder. La URL refleja el filtro. Las da el motor común de plataforma
+  ([plataforma-knowledge › vistas.md](../plataforma-knowledge/vistas.md)); issues declara su catálogo
+  de campos y qué vistas ofrece: lista, tabla, tablero, calendario y gráfico para issues, y línea de
+  tiempo para proyectos. Arrastrar en el tablero es una transición, nunca un cambio de celda.
 - **Paleta de comandos** (Ctrl/Cmd + K): las mismas acciones que el botón de estado. Atajos: C crear,
   / buscar, J/K navegar, Enter abrir, ? ayuda.
 

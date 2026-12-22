@@ -16,6 +16,7 @@ La fuente de verdad es la base de conocimiento `plataforma-knowledge` (por defec
 | Permisos, roles, alcances, condiciones relacionales, externos, agentes, acceso excepcional, acceso indirecto | `autorizacion.md` |
 | Eventos, outbox e inbox, audit log, arquitectura, migraciones, búsqueda | `eventos-y-operacion.md` |
 | Qué se configura y en qué capa | `configurabilidad.md` |
+| Listados, grillas, tableros, filtros, vistas guardadas, seguridad por columna | `vistas.md` |
 | Tablas, funciones, garantías y pruebas | `schema/README.md` y `schema/plataforma_schema.sql` |
 | Un término o su equivalente en otro producto | `glosario.md` |
 

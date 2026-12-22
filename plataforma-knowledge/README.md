@@ -2,7 +2,7 @@
 
 Base de conocimiento de lo transversal a un ERP multitenant: identidad y tenants, módulos contratados,
 autorización (permisos, roles con alcance, externos, agentes, acceso excepcional), eventos, auditoría,
-configuración y operación con una base de datos por tenant. Todo módulo del ERP se apoya en ella. Es
+configuración, vistas y operación con una base de datos por tenant. Todo módulo del ERP se apoya en ella. Es
 independiente de cualquier producto o cliente.
 
 Es hermana de [issues-knowledge](../issues-knowledge/README.md), [hr-knowledge](../hr-knowledge/README.md),
@@ -14,11 +14,12 @@ sigue sus mismas reglas. Para cada una es el nivel 0 de su mapa.
 | Archivo | Para qué sirve | Léelo cuando… |
 |---|---|---|
 | [mapa.md](mapa.md) | Capas en orden de dependencia, menús, equivalencias, orden de construcción | Empiezas, o necesitas ubicar algo |
-| [patrones.md](patrones.md) | Dieciocho decisiones transversales y su porqué | Tomas una decisión de arquitectura o revisas un diseño |
+| [patrones.md](patrones.md) | Diecinueve decisiones transversales y su porqué | Tomas una decisión de arquitectura o revisas un diseño |
 | [identidad-y-tenants.md](identidad-y-tenants.md) | Silo, BD maestra y de tenant, identidad y membresía, login, módulos contratados, invitaciones, aprovisionamiento | Diseñas el alta de clientes, usuarios o el login |
 | [autorizacion.md](autorizacion.md) | Modelo RBAC + relaciones, orden de decisión, alcances, cómo registra un módulo sus permisos, externos y agentes, acceso excepcional, acceso indirecto, auditoría | Defines permisos de un módulo o revisas un acceso |
 | [eventos-y-operacion.md](eventos-y-operacion.md) | Contrato de eventos, outbox e inbox, tres registros, arquitectura, migraciones en N bases, búsqueda | Integras módulos, migras o escalas |
 | [configurabilidad.md](configurabilidad.md) | Capas de configuración y lo decidido (esqueleto) | Haces algo configurable |
+| [vistas.md](vistas.md) | Motor común de listados: catálogo de campos, tipos de vista, filtros, vistas guardadas, seguridad por columna, edición por comandos | Diseñas un listado, una grilla o un tablero en cualquier módulo |
 | [casos-borde.md](casos-borde.md) | Checklist de situaciones difíciles y cómo se tratan | Revisas un diseño o un spec |
 | [schema/](schema/README.md) | Esquema PostgreSQL de referencia en dos partes (maestra y tenant) y sus pruebas | Necesitas el modelo de datos concreto |
 | [glosario.md](glosario.md) | Términos y su equivalente en Microsoft, Salesforce, Atlassian y AWS | Una palabra no te queda clara |

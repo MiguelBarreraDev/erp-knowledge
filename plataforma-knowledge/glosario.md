@@ -38,6 +38,14 @@ Términos de la plataforma del ERP y su equivalente en los productos del mercado
 - **Expand / contract:** migración en dos tiempos compatible con la versión anterior.
 - **UUID v7:** identificador ordenable por tiempo (RFC 9562).
 
+## Vistas
+
+- **Catálogo de campos:** lo que una entidad expone a los listados, con tipo y capacidades.
+- **Vista:** consulta guardada (filtro, orden, agrupación, columnas) más su forma de mostrarse.
+- **Tipo de vista (layout):** lista, tabla, tablero, calendario, línea de tiempo, gráfico.
+- **Seguridad por columna (field-level security):** un campo que solo ve quien tiene su permiso.
+- **Vista de fábrica:** la que instala el módulo; se puede copiar, no borrar.
+
 ## Equivalencias
 
 | Aquí | Código | Microsoft (Entra, Dynamics 365) | Salesforce | Atlassian | AWS SaaS |
@@ -52,4 +60,6 @@ Términos de la plataforma del ERP y su equivalente en los productos del mercado
 | Módulo contratado | `tenant_entitlement` | License / app | License / feature | Product access | Tier |
 | Acceso excepcional | `is_exceptional` | Privileged Identity Management | Login as (con registro) | Admin access request | — |
 | Audit log | `audit_log` | Audit log | Setup Audit Trail | Audit log | CloudTrail |
+| Vista guardada | `saved_view` | View (Dataverse) | List view | Filtro guardado | — |
+| Seguridad por columna | `view_field.read_permission` | Column security | Field-level security | — | — |
 | Outbox | `outbox` | Dataverse events (aproximado) | Platform events (aproximado) | Webhooks (aproximado) | EventBridge |

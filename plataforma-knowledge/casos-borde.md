@@ -62,3 +62,21 @@ el diseño está incompleto. El porqué está en [patrones.md](patrones.md). Los
 | ✔ Orden de identificadores | UUID v7: uno posterior es mayor |
 | El relay se cae después de publicar y antes de marcar | Vuelve a publicar; los consumidores son idempotentes |
 | Cambio incompatible del payload | Versión nueva del evento; se publican ambas mientras haya consumidores de la vieja |
+
+## Vistas
+
+| Situación | Tratamiento esperado |
+|---|---|
+| ✔ Tablero agrupado por un campo de varios valores | Rechazado (`VIEW_LAYOUT_REQUIRES_FIELD`) |
+| ✔ Calendario en una entidad que no lo ofrece, o sin campo fecha | Rechazado (`VIEW_LAYOUT_NOT_ALLOWED`, `VIEW_LAYOUT_REQUIRES_FIELD`) |
+| ✔ Operador que no corresponde al tipo («contiene» en una selección) | Rechazado (`VIEW_OPERATOR_INVALID`) |
+| ✔ Compartir una vista sin permiso de publicar en ese alcance | Rechazado (`VIEW_PERMISSION_DENIED`) |
+| ✔ Guardar una vista personal a nombre de otro | Rechazado (`VIEW_PERMISSION_DENIED`) |
+| ✔ Dos vistas por defecto en el mismo alcance | Rechazado (índice único) |
+| ✔ Abrir la vista personal de otro | `VIEW_NOT_FOUND`, sin revelar que existe |
+| ✔ Vista compartida con una columna sensible | Quien no tiene el permiso la recibe sin esa columna |
+| ✔ Vista que filtra u ordena por una columna sensible | No se ejecuta para quien no la ve (`VIEW_FIELD_FORBIDDEN`) |
+| ✔ Borrar o cambiar de tipo un campo del catálogo | Rechazado; se retira y las vistas que lo usan quedan marcadas |
+| Arrastrar una tarjeta a una columna que no es transición válida | La columna aparece atenuada; si llega el comando, el módulo lo rechaza |
+| Exportar una vista con miles de filas | Mismas reglas de filas y columnas; queda en el audit log |
+

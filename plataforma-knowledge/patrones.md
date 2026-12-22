@@ -166,3 +166,14 @@ contador y reglas.
 
 **Por qué:** los enteros autoincrementales revelan volumen y chocan al mover datos entre bases; el UUID
 v4 fragmenta los índices. La clave legible cambia por razones de negocio; el ID nunca.
+
+## 19. Una vista guarda una pregunta, no da acceso ni edita
+
+El motor de listados es común: cada módulo declara sus campos con tipo y capacidades, y el motor valida
+y guarda vistas. Abrir una vista vuelve a aplicar filas y columnas según quien la abre; filtrar por una
+columna que no se puede ver no se ejecuta; editar desde una vista es el comando del módulo. Detalle en
+[vistas.md](vistas.md).
+
+**Por qué:** una grilla genérica que lee y escribe directo en las tablas se salta la autorización y las
+reglas de cada dominio, y cada módulo que la reinventa filtra distinto.
+

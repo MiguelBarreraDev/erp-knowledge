@@ -571,6 +571,292 @@ SELECT ra.id, m.display_name AS member, r.code AS role, ra.scope_type, ra.scope_
 FROM role_assignment ra JOIN member m ON m.id = ra.member_id JOIN role r ON r.id = ra.role_id
 WHERE ra.is_exceptional;
 
+-- =============================================================================
+-- B7. Vistas: catálogo de campos y vistas guardadas (motor común de listados)
+-- =============================================================================
+-- Cada módulo declara sus entidades listables y sus campos con lo que se puede hacer con cada uno.
+-- El motor valida y guarda vistas; nunca lee las tablas del módulo. Una vista no da acceso a datos:
+-- filas y columnas las decide el permiso de quien la abre.
+INSERT INTO permission(code, module, description) VALUES
+  ('platform.view.publish', 'platform', 'Publicar vistas para un alcance o para todo el tenant');
+
+CREATE TABLE view_entity (                -- [MVP] lo que un módulo expone como listado
+  code             text PRIMARY KEY CHECK (code ~ '^[a-z_]+\.[a-z_]+$'), -- issues.issue, rrhh.employee
+  module           text NOT NULL,
+  name             text NOT NULL,
+  read_permission  text NOT NULL REFERENCES permission(code),
+  scope_type       text REFERENCES scope_type(code), -- alcance de sus vistas compartidas; null = solo tenant
+  scope_read_check regproc,               -- función (miembro, alcance) del módulo: ¿puede leer ese alcance?
+  layouts          text[] NOT NULL CHECK (cardinality(layouts) > 0
+                     AND layouts <@ ARRAY['list', 'table', 'board', 'calendar', 'timeline', 'chart']),
+  CHECK (split_part(code, '.', 1) = module)
+);
+
+CREATE TABLE view_field (                 -- [MVP] un campo del catálogo: tipo y capacidades
+  entity_code     text NOT NULL REFERENCES view_entity(code),
+  code            text NOT NULL CHECK (code ~ '^[a-z_][a-z0-9_.]*$'), -- cf.<clave> para campos configurables
+  name            text NOT NULL,
+  data_type       text NOT NULL CHECK (data_type IN ('text', 'number', 'date', 'datetime', 'boolean',
+                                                     'single_select', 'multi_select', 'person', 'relation')),
+  source          text NOT NULL DEFAULT 'column' CHECK (source IN ('column', 'custom', 'computed')),
+  filterable      boolean NOT NULL DEFAULT true,
+  sortable        boolean NOT NULL DEFAULT false,
+  groupable       boolean NOT NULL DEFAULT false,
+  aggregable      boolean NOT NULL DEFAULT false,
+  edit_command    text,                   -- comando del módulo que lo cambia; null = solo lectura
+  read_permission text REFERENCES permission(code), -- seguridad por columna; null = basta leer la entidad
+  retired_at      timestamptz,            -- no se borra: se retira y las vistas que lo usan se marcan
+  PRIMARY KEY (entity_code, code),
+  CHECK (NOT groupable OR data_type IN ('boolean', 'single_select', 'multi_select', 'person', 'relation', 'date')),
+  CHECK (NOT aggregable OR data_type = 'number'),
+  CHECK (NOT sortable OR data_type <> 'multi_select')
+);
+
+CREATE TABLE saved_view (                 -- [MVP] una consulta con nombre y una forma de mostrarla
+  id           uuid PRIMARY KEY DEFAULT uuid_v7(),
+  entity_code  text NOT NULL REFERENCES view_entity(code),
+  name         text NOT NULL CHECK (btrim(name) <> ''),
+  layout       text NOT NULL,
+  definition   jsonb NOT NULL DEFAULT '{}', -- filter, sort, group_by, sub_group_by, columns, opciones del modo
+  visibility   text NOT NULL DEFAULT 'personal' CHECK (visibility IN ('personal', 'scope', 'tenant')),
+  owner_id     uuid NOT NULL REFERENCES member(id),
+  scope_type   text REFERENCES scope_type(code),
+  scope_id     uuid,                      -- sin FK: el alcance es de un módulo (un equipo)
+  is_default   boolean NOT NULL DEFAULT false,
+  version      integer NOT NULL DEFAULT 1,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK ((visibility = 'scope') = (scope_type IS NOT NULL AND scope_id IS NOT NULL)),
+  CHECK (visibility = 'scope' OR (scope_type IS NULL AND scope_id IS NULL))
+);
+CREATE UNIQUE INDEX saved_view_default_personal_uk ON saved_view (entity_code, owner_id)
+  WHERE is_default AND visibility = 'personal';
+CREATE UNIQUE INDEX saved_view_default_scope_uk ON saved_view (entity_code, scope_type, scope_id)
+  WHERE is_default AND visibility = 'scope';
+CREATE UNIQUE INDEX saved_view_default_tenant_uk ON saved_view (entity_code)
+  WHERE is_default AND visibility = 'tenant';
+
+-- Un campo no se borra ni cambia de tipo: cambiar el tipo es crear otro campo y migrar
+CREATE FUNCTION trg_view_field_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'VIEW_FIELD_UNDELETABLE: % se retira, no se borra', OLD.code;
+  END IF;
+  IF NEW.data_type <> OLD.data_type THEN
+    RAISE EXCEPTION 'VIEW_FIELD_TYPE_IMMUTABLE: % es %, no %', OLD.code, OLD.data_type, NEW.data_type;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER view_field_guard BEFORE UPDATE OR DELETE ON view_field
+  FOR EACH ROW EXECUTE FUNCTION trg_view_field_guard();
+
+-- Operadores de filtro según el tipo del campo
+CREATE FUNCTION fn_view_operator_ok(p_type text, p_op text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+  SELECT p_op IN ('is_empty', 'is_not_empty') OR CASE p_type
+    WHEN 'text'          THEN p_op IN ('eq', 'neq', 'contains')
+    WHEN 'number'        THEN p_op IN ('eq', 'neq', 'lt', 'lte', 'gt', 'gte', 'between')
+    WHEN 'date'          THEN p_op IN ('eq', 'before', 'after', 'between', 'within_last', 'within_next')
+    WHEN 'datetime'      THEN p_op IN ('before', 'after', 'between', 'within_last', 'within_next')
+    WHEN 'boolean'       THEN p_op IN ('is_true', 'is_false')
+    WHEN 'single_select' THEN p_op IN ('in', 'not_in')
+    WHEN 'person'        THEN p_op IN ('in', 'not_in')
+    WHEN 'relation'      THEN p_op IN ('in', 'not_in')
+    WHEN 'multi_select'  THEN p_op IN ('has_any', 'has_all', 'has_none')
+    ELSE false END
+$$;
+
+-- Filtro como árbol: {"and":[…]}, {"or":[…]} u hoja {"field","op","value"}. Nunca SQL
+CREATE FUNCTION fn_view_filter_error(p_entity text, p_node jsonb, p_depth int DEFAULT 0) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE f view_field; k text; child jsonb; err text;
+BEGIN
+  IF p_depth > 4 THEN RETURN 'VIEW_FILTER_TOO_DEEP: más de 4 niveles de Y/O'; END IF;
+  IF jsonb_typeof(p_node) <> 'object' THEN RETURN 'VIEW_FILTER_INVALID: nodo no es un objeto'; END IF;
+  FOREACH k IN ARRAY ARRAY['and', 'or'] LOOP
+    IF p_node ? k THEN
+      IF jsonb_typeof(p_node->k) <> 'array' THEN RETURN 'VIEW_FILTER_INVALID: ' || k || ' sin lista'; END IF;
+      FOR child IN SELECT * FROM jsonb_array_elements(p_node->k) LOOP
+        err := fn_view_filter_error(p_entity, child, p_depth + 1);
+        IF err IS NOT NULL THEN RETURN err; END IF;
+      END LOOP;
+      RETURN NULL;
+    END IF;
+  END LOOP;
+  IF NOT p_node ? 'field' THEN RETURN 'VIEW_FILTER_INVALID: hoja sin campo'; END IF;
+  SELECT * INTO f FROM view_field WHERE entity_code = p_entity AND code = p_node->>'field' AND retired_at IS NULL;
+  IF NOT FOUND THEN RETURN 'VIEW_FIELD_UNKNOWN: ' || (p_node->>'field'); END IF;
+  IF NOT f.filterable THEN RETURN 'VIEW_FIELD_NOT_FILTERABLE: ' || f.code; END IF;
+  IF NOT fn_view_operator_ok(f.data_type, p_node->>'op') THEN
+    RETURN format('VIEW_OPERATOR_INVALID: %s no aplica a %s (%s)', p_node->>'op', f.code, f.data_type);
+  END IF;
+  RETURN NULL;
+END $$;
+
+-- Valida una definición: campos que existen, capacidades y lo que exige cada modo
+CREATE FUNCTION fn_view_definition_error(p_entity text, p_layout text, p_def jsonb) RETURNS text
+LANGUAGE plpgsql STABLE AS $$
+DECLARE e view_entity; f view_field; x jsonb; k text; err text;
+BEGIN
+  SELECT * INTO e FROM view_entity WHERE code = p_entity;
+  IF NOT FOUND THEN RETURN 'VIEW_ENTITY_UNKNOWN: ' || p_entity; END IF;
+  IF NOT p_layout = ANY (e.layouts) THEN
+    RETURN format('VIEW_LAYOUT_NOT_ALLOWED: %s no ofrece %s', p_entity, p_layout);
+  END IF;
+  IF p_def ? 'filter' THEN
+    err := fn_view_filter_error(p_entity, p_def->'filter');
+    IF err IS NOT NULL THEN RETURN err; END IF;
+  END IF;
+  FOR x IN SELECT * FROM jsonb_array_elements(coalesce(p_def->'sort', '[]')) LOOP
+    SELECT * INTO f FROM view_field WHERE entity_code = p_entity AND code = x->>'field' AND retired_at IS NULL;
+    IF NOT FOUND THEN RETURN 'VIEW_FIELD_UNKNOWN: ' || (x->>'field'); END IF;
+    IF NOT f.sortable THEN RETURN 'VIEW_FIELD_NOT_SORTABLE: ' || f.code; END IF;
+  END LOOP;
+  FOREACH k IN ARRAY ARRAY['group_by', 'sub_group_by'] LOOP
+    CONTINUE WHEN NOT p_def ? k;
+    SELECT * INTO f FROM view_field WHERE entity_code = p_entity AND code = p_def->>k AND retired_at IS NULL;
+    IF NOT FOUND THEN RETURN 'VIEW_FIELD_UNKNOWN: ' || (p_def->>k); END IF;
+    IF NOT f.groupable THEN RETURN 'VIEW_FIELD_NOT_GROUPABLE: ' || f.code; END IF;
+  END LOOP;
+  FOR k IN SELECT * FROM jsonb_array_elements_text(coalesce(p_def->'columns', '[]')) LOOP
+    IF NOT EXISTS (SELECT 1 FROM view_field WHERE entity_code = p_entity AND code = k AND retired_at IS NULL) THEN
+      RETURN 'VIEW_FIELD_UNKNOWN: ' || k;
+    END IF;
+  END LOOP;
+  -- Lo que exige cada modo
+  IF p_layout IN ('board', 'chart') AND NOT EXISTS (
+       SELECT 1 FROM view_field WHERE entity_code = p_entity AND code = p_def->>'group_by'
+         AND (p_layout = 'chart' OR data_type IN ('boolean', 'single_select', 'person', 'relation'))) THEN
+    RETURN format('VIEW_LAYOUT_REQUIRES_FIELD: %s agrupa por un campo de un solo valor', p_layout);
+  END IF;
+  IF p_layout = 'calendar' AND NOT EXISTS (
+       SELECT 1 FROM view_field WHERE entity_code = p_entity AND code = p_def->>'date_field'
+         AND retired_at IS NULL AND data_type IN ('date', 'datetime')) THEN
+    RETURN 'VIEW_LAYOUT_REQUIRES_FIELD: calendar necesita date_field de tipo fecha';
+  END IF;
+  IF p_layout = 'timeline' AND (SELECT count(*) FROM view_field WHERE entity_code = p_entity AND retired_at IS NULL
+       AND code IN (p_def->>'start_field', p_def->>'end_field') AND data_type IN ('date', 'datetime')) < 2 THEN
+    RETURN 'VIEW_LAYOUT_REQUIRES_FIELD: timeline necesita start_field y end_field de tipo fecha';
+  END IF;
+  IF p_layout = 'chart' AND coalesce(p_def->'measure'->>'agg', 'count') <> 'count' AND NOT EXISTS (
+       SELECT 1 FROM view_field WHERE entity_code = p_entity AND code = p_def->'measure'->>'field'
+         AND retired_at IS NULL AND aggregable) THEN
+    RETURN 'VIEW_LAYOUT_REQUIRES_FIELD: chart suma o promedia solo un campo numérico agregable';
+  END IF;
+  RETURN NULL;
+END $$;
+
+-- Campos que usa una definición (para seguridad por columna y para detectar vistas desactualizadas)
+CREATE FUNCTION fn_view_fields_used(p_def jsonb, p_include_columns boolean DEFAULT true) RETURNS SETOF text
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT DISTINCT v FROM (
+    SELECT jsonb_path_query(coalesce(p_def->'filter', '{}'), 'strict $.**.field') #>> '{}'
+    UNION ALL SELECT x->>'field' FROM jsonb_array_elements(coalesce(p_def->'sort', '[]')) x
+    UNION ALL SELECT p_def->>k FROM unnest(ARRAY['group_by', 'sub_group_by', 'date_field', 'start_field', 'end_field']) k
+    UNION ALL SELECT p_def->'measure'->>'field'
+    UNION ALL SELECT c FROM jsonb_array_elements_text(coalesce(p_def->'columns', '[]')) c WHERE p_include_columns
+  ) u(v) WHERE v IS NOT NULL
+$$;
+
+-- ¿Puede leer el alcance? Lo responde el módulo (visibilidad de equipos); si no declara, basta el permiso
+CREATE FUNCTION fn_can_read_scope(p_member uuid, p_entity text, p_scope_type text, p_scope_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+DECLARE e view_entity; ok boolean;
+BEGIN
+  SELECT * INTO e FROM view_entity WHERE code = p_entity;
+  IF p_scope_id IS NULL THEN
+    RETURN EXISTS (SELECT 1 FROM role_assignment ra JOIN role_permission rp ON rp.role_id = ra.role_id
+                   JOIN member m ON m.id = ra.member_id
+                   WHERE ra.member_id = p_member AND m.status = 'active' AND rp.permission_code = e.read_permission
+                     AND ra.revoked_at IS NULL AND (ra.expires_at IS NULL OR ra.expires_at > now())
+                     AND ra.scope_type IN ('tenant', e.scope_type));
+  END IF;
+  IF e.scope_read_check IS NOT NULL THEN
+    EXECUTE format('SELECT %s($1, $2)', e.scope_read_check) INTO ok USING p_member, p_scope_id;
+    RETURN coalesce(ok, false);
+  END IF;
+  RETURN fn_has_permission(p_member, e.read_permission, p_scope_type, p_scope_id);
+END $$;
+
+-- ¿Puede abrir la vista? Personal: solo su dueño. Compartida: quien puede leer su alcance
+CREATE FUNCTION fn_can_read_view(p_member uuid, p_view uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT CASE v.visibility
+           WHEN 'personal' THEN v.owner_id = p_member
+           ELSE fn_can_read_scope(p_member, v.entity_code, v.scope_type, v.scope_id) END
+  FROM saved_view v WHERE v.id = p_view
+$$;
+
+-- Columnas que el miembro puede ver en un alcance (seguridad por columna)
+CREATE FUNCTION fn_visible_fields(p_member uuid, p_entity text, p_scope_type text DEFAULT 'tenant',
+                                  p_scope_id uuid DEFAULT NULL) RETURNS SETOF text LANGUAGE sql STABLE AS $$
+  SELECT code FROM view_field
+  WHERE entity_code = p_entity AND retired_at IS NULL
+    AND (read_permission IS NULL
+         OR fn_has_permission(p_member, read_permission, coalesce(p_scope_type, 'tenant'), p_scope_id))
+$$;
+
+-- La vista tal como la recibe el miembro: 404 si no puede abrirla; las columnas que no puede ver se
+-- omiten; si filtra, ordena o agrupa por un campo que no puede ver, no se ejecuta (revelaría valores)
+CREATE FUNCTION fn_view_for(p_member uuid, p_view uuid) RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE v saved_view; hidden text;
+BEGIN
+  SELECT * INTO v FROM saved_view WHERE id = p_view;
+  IF NOT FOUND OR NOT fn_can_read_view(p_member, p_view) THEN
+    RAISE EXCEPTION 'VIEW_NOT_FOUND: la vista no existe o no tienes acceso';
+  END IF;
+  SELECT string_agg(u, ', ') INTO hidden FROM fn_view_fields_used(v.definition, false) u
+  WHERE u NOT IN (SELECT fn_visible_fields(p_member, v.entity_code, v.scope_type, v.scope_id));
+  IF hidden IS NOT NULL THEN
+    RAISE EXCEPTION 'VIEW_FIELD_FORBIDDEN: la vista usa campos que no puedes ver (%)', hidden;
+  END IF;
+  RETURN jsonb_build_object('id', v.id, 'name', v.name, 'layout', v.layout, 'version', v.version,
+           'definition', v.definition || jsonb_build_object('columns', coalesce((
+             SELECT jsonb_agg(c ORDER BY o) FROM jsonb_array_elements_text(coalesce(v.definition->'columns', '[]'))
+               WITH ORDINALITY AS t(c, o)
+             WHERE c IN (SELECT fn_visible_fields(p_member, v.entity_code, v.scope_type, v.scope_id))), '[]')));
+END $$;
+
+-- Guardar una vista: definición válida, alcance del módulo y permiso de quien publica.
+-- Sin miembro en sesión (instalación de un módulo) se aceptan las vistas de fábrica.
+CREATE FUNCTION trg_saved_view_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE actor uuid := fn_current_member(); err text; r saved_view; rows saved_view[]; ok boolean;
+BEGIN
+  IF TG_OP = 'INSERT' THEN rows := ARRAY[NEW];
+  ELSIF TG_OP = 'DELETE' THEN rows := ARRAY[OLD];
+  ELSE rows := ARRAY[OLD, NEW]; END IF;
+  IF actor IS NOT NULL THEN
+    FOREACH r IN ARRAY rows LOOP
+      ok := CASE r.visibility
+              WHEN 'personal' THEN r.owner_id = actor
+              WHEN 'scope'    THEN fn_has_permission(actor, 'platform.view.publish', r.scope_type, r.scope_id)
+              ELSE fn_has_permission(actor, 'platform.view.publish') END;
+      IF NOT ok THEN
+        RAISE EXCEPTION 'VIEW_PERMISSION_DENIED: no puedes guardar ni borrar esta vista %', r.visibility;
+      END IF;
+    END LOOP;
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  IF NEW.visibility = 'scope'
+     AND NEW.scope_type IS DISTINCT FROM (SELECT scope_type FROM view_entity WHERE code = NEW.entity_code) THEN
+    RAISE EXCEPTION 'VIEW_SCOPE_MISMATCH: % no se comparte por %', NEW.entity_code, NEW.scope_type;
+  END IF;
+  err := fn_view_definition_error(NEW.entity_code, NEW.layout, NEW.definition);
+  IF err IS NOT NULL THEN RAISE EXCEPTION '%', err; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    NEW.version := OLD.version + 1;
+    NEW.updated_at := now();
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER saved_view_guard BEFORE INSERT OR UPDATE OR DELETE ON saved_view
+  FOR EACH ROW EXECUTE FUNCTION trg_saved_view_guard();
+
+-- Vistas que usan campos retirados: se muestran con aviso hasta que alguien las corrija
+CREATE VIEW v_saved_view_stale AS
+SELECT v.id, v.entity_code, v.name, v.visibility, array_agg(u ORDER BY u) AS missing_fields
+FROM saved_view v CROSS JOIN LATERAL fn_view_fields_used(v.definition) u
+WHERE NOT EXISTS (SELECT 1 FROM view_field f WHERE f.entity_code = v.entity_code AND f.code = u AND f.retired_at IS NULL)
+GROUP BY v.id;
+
 -- Roles por defecto de plataforma (cada módulo agrega sus permisos a estos roles al instalarse)
 INSERT INTO role(code, name, is_system) VALUES ('org_admin', 'Admin de organización', true);
 INSERT INTO role_permission(role_id, permission_code)

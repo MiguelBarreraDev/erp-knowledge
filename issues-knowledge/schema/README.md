@@ -25,6 +25,7 @@ permisos, outbox y audit log viven allí. Un tenant tiene su propia base; no hay
 | 8 | Extensión de releases (schema `issues_releases`) | `product`, `component`, `release`, `release_issue` | Solo software |
 | 9–15 | Lógica | Utilidades (`fn_rank_between`, `fn_custom_fields_error`), autorización (`fn_can`, `fn_can_read`), garantías del issue, plantillas (`fn_apply_template`, `fn_publish_workflow_version`), motor (`fn_transition`, `fn_available_transitions`), comandos (`fn_create_issue`, `fn_assign`, `fn_set_reviewer`, `fn_comment`, `fn_relate`, `fn_issue_relations`, `fn_search`, `fn_move_to_team`), ciclos (`fn_start_cycle`, `fn_close_cycle`) | — |
 | 16b | Proyectos | `fn_can_read_team`, `fn_can_read_project`; al menos un equipo por proyecto; un issue suma su equipo al proyecto | F2 |
+| 16c | Vistas del motor común | Registro de `issues.issue` e `issues.project` en el catálogo de plataforma; campos configurables como `cf.<clave>` (`trg_issue_type_view_fields`); `platform.view.publish` para líderes | F2 |
 | 16 | Vistas | `v_issue`, `v_blocked_issue`, `v_category_interval`, `v_issue_flow_time`, `v_team_cycle_time`, `v_cycle_summary` | — |
 | 17 | Plantillas de referencia | `software` (T01–T14) e `internal_request` (R01–R09), como datos | — |
 
@@ -97,6 +98,13 @@ Resultado esperado (verificado el 2026-12-22 en PostgreSQL 16):
   `CYCLE_TEAM_MISMATCH` y `MILESTONE_PROJECT_MISMATCH`; proyectos: `PROJECT_TEAM_REQUIRED` al crear
   sin equipo y al quitar el único; un issue de RH suma RH a «Cierre contable» (equipos RH, SOP) con 1
   aviso; Max no ve «Auditoría interna» (solo LEG, privado) y sí «Cierre contable»; Pia ve ambos.
+  Vistas: los campos configurables quedan en el catálogo (`cf.copies` número sumable, `cf.purpose`
+  selección agrupable, el resto texto); son válidos el tablero por estado, el calendario por fecha
+  límite, la línea de tiempo de proyectos, el gráfico de estimación por prioridad y la tabla agrupada
+  por `cf.purpose`; `VIEW_LAYOUT_REQUIRES_FIELD` (tablero por etiquetas), `VIEW_LAYOUT_NOT_ALLOWED`
+  (línea de tiempo de issues), `VIEW_FIELD_NOT_FILTERABLE` (orden manual); Max no publica para SOP
+  (`VIEW_PERMISSION_DENIED`); el tablero de SOP lo abren Max y Eva (equipo público) y no Gus (externo);
+  la vista de LEG no la abre ninguno de los tres.
 - `workflow.sql`: `TRANSITION_NOT_ALLOWED`, `ISSUE_STATE_REQUIRES_TRANSITION`,
   `TRANSITION_FORBIDDEN`, `ISSUE_VERSION_CONFLICT`; Lia ve «accept, cancel, reject, request_info» y
   Max ninguna; el mismo `request_id` dos veces deja una versión y un evento; `REVIEWER_REQUIRED`,
@@ -172,4 +180,5 @@ Los códigos de plataforma (`AUDIT_APPEND_ONLY`, `ROLE_NOT_ALLOWED_FOR_EXTERNAL`
 - **Búsqueda:** usa la configuración `spanish` sin `unaccent` y no indexa comentarios.
 - **Reglas, IA y agentes:** las tablas existen; el motor de reglas, los embeddings y los límites de
   ejecución no.
-- **Notificaciones e inbox**, vistas guardadas y adjuntos en almacenamiento externo.
+- **Notificaciones e inbox** y adjuntos en almacenamiento externo. Las vistas guardadas ya son del
+  motor de plataforma; falta la consulta que el módulo entrega al motor para cada entidad.

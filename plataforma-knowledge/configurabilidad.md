@@ -34,6 +34,8 @@ alcance queda en el audit log.
    datos al alcance, y cambiar la plantilla después no cambia los alcances existentes.
 7. **Valores sin estándar se marcan «verificar»** con su fuente (ver `platform_setting`).
 
+Cómo se muestran y se filtran los datos configurables está en [vistas.md](vistas.md).
+
 ## Por profundizar
 
 - Herencia y precedencia exacta entre capas cuando un valor existe en varias.
