@@ -1,0 +1,141 @@
+-- Ciclo básico: dos plantillas sobre el mismo motor, un issue de software de punta a punta,
+-- una solicitud con aprobación, orden del backlog, ciclo con arrastre y métricas.
+SET search_path = issues, public;
+\set ON_ERROR_STOP on
+\set QUIET on
+\pset footer off
+
+\echo '== 1. Dos plantillas, mismo motor: cada equipo recibe su workflow publicado como datos'
+SELECT t.key AS equipo, tp.code AS plantilla, tp.archetype AS arquetipo,
+       (SELECT count(*) FROM status s WHERE s.workflow_version_id = w.active_version_id) AS estados,
+       (SELECT count(*) FROM transition x WHERE x.workflow_version_id = w.active_version_id) AS transiciones,
+       tp.vocabulary->>'issue' AS se_llama
+FROM team t JOIN template tp ON tp.id = t.template_id JOIN workflow w ON w.team_id = t.id ORDER BY t.key;
+
+\echo '== 2. Crear rápido: nace en Triage con clave del equipo; los campos se validan contra el tipo'
+SELECT fn_create_issue(prueba.t('SOP'), 'feature', 'Exportar el reporte de cierre a CSV', prueba.m('max'),
+       '{"description":"El contador necesita el reporte en CSV para su planilla"}') AS f1 \gset
+SELECT key, status, status_category AS categoria, version FROM v_issue WHERE id = :'f1';
+DO $$ BEGIN
+  PERFORM issues.fn_create_issue(prueba.t('SOP'), 'bug', 'Falla al guardar', prueba.m('max'), '{"custom_fields":{"environment":3}}');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+DO $$ BEGIN
+  PERFORM issues.fn_create_issue(prueba.t('SOP'), 'feature', 'Con severidad', prueba.m('max'), '{"severity":"S2"}');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+
+\echo '== 3. Software de punta a punta: aceptar, iniciar, enviar a revisión, aprobar'
+DO $$ BEGIN   -- aceptar sin prioridad
+  PERFORM issues.fn_transition((SELECT id FROM issues.v_issue WHERE key = 'SOP-1'), 'accept', prueba.m('lia'), 1);
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+SELECT fn_transition(:'f1', 'accept', prueba.m('lia'), prueba.v(:'f1'), NULL, '{"priority":"P1"}') AS v \gset
+SELECT fn_transition(:'f1', 'start', prueba.m('max'), prueba.v(:'f1')) AS v \gset
+DO $$ BEGIN   -- enviar a revisión sin criterios de aceptación
+  PERFORM issues.fn_transition((SELECT id FROM issues.v_issue WHERE key = 'SOP-1'), 'submit_review', prueba.m('max'),
+          prueba.v((SELECT id FROM issues.v_issue WHERE key = 'SOP-1')), NULL, '{"evidence":"PR #12"}');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+SELECT set_config('app.member_id', prueba.m('max')::text, false) \gset
+UPDATE issue SET acceptance_criteria = 'Se descarga un CSV con las mismas columnas que la pantalla' WHERE id = :'f1';
+SELECT fn_transition(:'f1', 'submit_review', prueba.m('max'), prueba.v(:'f1'), NULL,
+       jsonb_build_object('evidence', 'PR #12', 'reviewer', prueba.m('noe'))) AS v \gset
+DO $$ BEGIN   -- «corregido» es resolución de bugs, no de features
+  PERFORM issues.fn_transition((SELECT id FROM issues.v_issue WHERE key = 'SOP-1'), 'approve_review', prueba.m('noe'),
+          prueba.v((SELECT id FROM issues.v_issue WHERE key = 'SOP-1')), NULL, '{"resolution":"fixed"}');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+SELECT fn_transition(:'f1', 'approve_review', prueba.m('noe'), prueba.v(:'f1'), NULL, '{"resolution":"completed"}') AS v \gset
+SELECT key, status, status_category AS categoria, resolution AS resolucion,
+       assignee_id = prueba.m('max') AS assignee_max, reviewer_id = prueba.m('noe') AS reviewer_noe,
+       started_at IS NOT NULL AS con_inicio, resolved_at IS NOT NULL AS con_resolucion, version
+FROM v_issue WHERE id = :'f1';
+SELECT kind AS tipo, CASE kind WHEN 'transition' THEN (old_value #>> '{}') || ' → ' || (new_value #>> '{}')
+                           WHEN 'field' THEN field ELSE '' END AS cambio, to_category AS categoria
+FROM issue_activity WHERE issue_id = :'f1' ORDER BY occurred_at, id;
+SELECT event_type AS evento, actor_type AS actor FROM platform.outbox
+WHERE aggregate_id = :'f1' ORDER BY occurred_at, event_id;
+
+\echo '== 4. Solicitud de RRHH: campos obligatorios del formulario, aprobación y atención'
+DO $$ BEGIN
+  PERFORM issues.fn_create_issue(prueba.t('RH'), 'access_request', 'Acceso al sistema contable', prueba.m('ian'), '{}');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK %', split_part(SQLERRM, ':', 1); END $$;
+SELECT fn_create_issue(prueba.t('RH'), 'access_request', 'Acceso al sistema contable', prueba.m('ian'),
+       '{"custom_fields":{"system":"Contabilidad"}}') AS s1 \gset
+SELECT fn_transition(:'s1', 'send_to_approval', prueba.m('eva'), prueba.v(:'s1'), NULL, '{"priority":"P2"}') AS v \gset
+SELECT fn_transition(:'s1', 'approve', prueba.m('eva'), prueba.v(:'s1')) AS v \gset
+SELECT fn_transition(:'s1', 'fulfill', prueba.m('ian'), prueba.v(:'s1')) AS v \gset
+SELECT v.key, v.status, v.resolution AS resolucion, a.decision AS aprobacion, a.approver_id = prueba.m('eva') AS aprobo_eva
+FROM v_issue v JOIN approval a ON a.issue_id = v.id WHERE v.id = :'s1';
+
+\echo '== 5. Orden del backlog: un aceptado entra al final de su grupo de prioridad'
+SELECT fn_create_issue(prueba.t('SOP'), 'task', 'Tarea P3 a', prueba.m('max')) AS b1 \gset
+SELECT fn_create_issue(prueba.t('SOP'), 'task', 'Tarea P3 b', prueba.m('max')) AS b2 \gset
+SELECT fn_create_issue(prueba.t('SOP'), 'bug',  'Caída en producción', prueba.m('max'), '{"severity":"S1"}') AS b3 \gset
+SELECT fn_create_issue(prueba.t('SOP'), 'task', 'Tarea P1', prueba.m('max')) AS b4 \gset
+SELECT fn_transition(:'b1', 'accept', prueba.m('lia'), prueba.v(:'b1'), NULL, '{"priority":"P3"}') \gset
+SELECT fn_transition(:'b2', 'accept', prueba.m('lia'), prueba.v(:'b2'), NULL, '{"priority":"P3"}') \gset
+SELECT fn_transition(:'b3', 'accept', prueba.m('lia'), prueba.v(:'b3'), NULL, '{"priority":"P0"}') \gset
+SELECT fn_transition(:'b4', 'accept', prueba.m('lia'), prueba.v(:'b4'), NULL, '{"priority":"P1"}') \gset
+SELECT row_number() OVER (ORDER BY rank) AS orden, key, title AS titulo, priority AS prioridad, rank
+FROM v_issue WHERE team = 'SOP' AND status_category = 'unstarted' ORDER BY rank;
+
+\echo '== 6. Ciclo: foto del compromiso, alcance agregado, cierre con arrastre'
+UPDATE team SET cycles_enabled = true, cycle_days = 14 WHERE key = 'SOP';
+INSERT INTO cycle(team_id, number, starts_on, ends_on) VALUES (prueba.t('SOP'), 1, '2026-12-07', '2026-12-21');
+INSERT INTO cycle_issue(cycle_id, issue_id)
+SELECT c.id, x FROM cycle c, unnest(ARRAY[:'b1'::uuid, :'f1'::uuid]) x WHERE c.team_id = prueba.t('SOP') AND c.number = 1;
+SELECT fn_start_cycle(id) FROM cycle WHERE team_id = prueba.t('SOP') AND number = 1 \gset
+INSERT INTO cycle_issue(cycle_id, issue_id)
+SELECT id, :'b2' FROM cycle WHERE team_id = prueba.t('SOP') AND number = 1;
+DO $$ BEGIN
+  INSERT INTO issues.cycle(team_id, number, starts_on, ends_on, status)
+  VALUES (prueba.t('SOP'), 9, '2027-01-01', '2027-01-15', 'active');
+  RAISE NOTICE 'MAL'; EXCEPTION WHEN others THEN RAISE NOTICE 'OK un solo ciclo activo por equipo'; END $$;
+SELECT fn_close_cycle(id) AS siguiente FROM cycle WHERE team_id = prueba.t('SOP') AND number = 1 \gset
+SELECT number AS ciclo, status AS estado, committed AS comprometido, added AS agregado, completed AS completado,
+       carried AS arrastrado, carried_in AS recibido
+FROM v_cycle_summary WHERE team_id = prueba.t('SOP') ORDER BY number;
+
+\echo '== 7. Métricas desde el historial: intervalos por categoría y tiempos del issue terminado'
+SELECT category AS categoria, left_at IS NULL AS abierto FROM v_category_interval WHERE issue_id = :'f1'
+ORDER BY entered_at;
+SELECT lead_time >= cycle_time AS lead_mayor_o_igual_que_cycle FROM v_issue_flow_time WHERE issue_id = :'f1';
+
+\echo '== 8. Guardas de asignación, formulario y planificación'
+CREATE FUNCTION pg_temp.falla(p_sql text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  EXECUTE p_sql;
+  RETURN 'MAL: no falló';
+EXCEPTION WHEN others THEN RETURN split_part(SQLERRM, ':', 1);
+END $$;
+SELECT fn_create_issue(prueba.t('RH'), 'certificate_request', 'Constancia para el banco', prueba.m('ian'),
+       '{"custom_fields":{"purpose":"banco"}}') AS s2 \gset
+UPDATE issue SET type_id = (SELECT id FROM issue_type WHERE team_id = prueba.t('RH') AND code = 'access_request'),
+                 custom_fields = '{}'
+WHERE id = :'s2';
+INSERT INTO cycle(team_id, number, starts_on, ends_on) VALUES (prueba.t('RH'), 1, '2026-12-07', '2026-12-21');
+INSERT INTO project(name, owner_id) VALUES ('Cierre contable', prueba.m('lia')), ('Portal de pagos', prueba.m('lia'));
+INSERT INTO milestone(project_id, name, target_on)
+SELECT id, 'Piloto', '2027-02-01' FROM project WHERE name = 'Cierre contable';
+SELECT 'Asignar a Pia, que no trabaja en SOP' AS caso,
+       pg_temp.falla(format('SELECT issues.fn_assign(%L, %L, %L, %s)', :'b4', prueba.m('pia'), prueba.m('lia'), prueba.v(:'b4'))) AS resultado
+UNION ALL
+SELECT 'Cambiar de tipo y enviar sin el dato que exige el nuevo formulario',
+       pg_temp.falla(format('SELECT issues.fn_transition(%L, %L, %L, %s, NULL, %L)', :'s2', 'send_to_approval',
+                            prueba.m('eva'), prueba.v(:'s2'), '{"priority":"P3"}'))
+UNION ALL
+SELECT 'Planificar en otro ciclo un issue que ya está en el ciclo 2',
+       pg_temp.falla(format('INSERT INTO issues.cycle(team_id, number, starts_on, ends_on) VALUES (%L, 3, %L, %L);
+                             INSERT INTO issues.cycle_issue(cycle_id, issue_id)
+                             SELECT id, %L FROM issues.cycle WHERE team_id = %L AND number = 3',
+                            prueba.t('SOP'), '2027-01-04', '2027-01-18', :'b1', prueba.t('SOP')))
+UNION ALL
+SELECT 'Agregar un issue al ciclo cerrado',
+       pg_temp.falla(format('INSERT INTO issues.cycle_issue(cycle_id, issue_id)
+                             SELECT id, %L FROM issues.cycle WHERE team_id = %L AND number = 1', :'b3', prueba.t('SOP')))
+UNION ALL
+SELECT 'Agregar un issue de SOP al ciclo de RH',
+       pg_temp.falla(format('INSERT INTO issues.cycle_issue(cycle_id, issue_id)
+                             SELECT id, %L FROM issues.cycle WHERE team_id = %L', :'b3', prueba.t('RH')))
+UNION ALL
+SELECT 'Hito de un proyecto distinto al del issue',
+       pg_temp.falla(format('UPDATE issues.issue SET project_id = (SELECT id FROM issues.project WHERE name = %L),
+                                    milestone_id = (SELECT id FROM issues.milestone WHERE name = %L) WHERE id = %L',
+                            'Portal de pagos', 'Piloto', :'b3'));
