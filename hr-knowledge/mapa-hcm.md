@@ -48,6 +48,7 @@ equivalente en el mercado. Es la puerta de entrada al resto de esta base.
 - **Contenido:** tenant y aprovisionamiento de BD, usuarios, roles y permisos (por función, por campo y por alcance organizacional), motor de aprobaciones, documentos, notificaciones, auditoría, importación y exportación, integraciones, idioma, moneda y zona horaria.
 - **Tablas:** `approval_request`, `approval_step`, `document`, `audit_log`, `lookup_type`, `lookup_value`.
 - **Por qué primero:** sin permisos por alcance y sin auditoría no se puede vender nómina a una empresa seria.
+- **Modelo común:** identidad, tenants, roles con alcance, externos, acceso excepcional, eventos y audit log de todo el ERP están en [plataforma-knowledge](../plataforma-knowledge/README.md).
 
 ### Nivel 1. Estructura organizacional
 

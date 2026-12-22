@@ -51,6 +51,8 @@ Es hermana de [hr-knowledge](../hr-knowledge/README.md) y de
 
 - **logistica-knowledge:** el POS publica efectos de stock con una clave única y el inventario los
   convierte en movimientos valorizados ([patrones.md › 10](patrones.md#10-el-pos-no-es-dueño-del-stock-lo-consume-y-lo-publica)).
+- **plataforma-knowledge:** identidad, tenants, roles con alcance, eventos y audit log comunes a todo
+  el ERP ([README](../plataforma-knowledge/README.md)).
 - **hr-knowledge:** las comisiones de vendedores son novedades de nómina, los turnos de cajeros son
   tiempo y asistencia, y los faltantes de caja se descuentan solo con los límites legales.
 
