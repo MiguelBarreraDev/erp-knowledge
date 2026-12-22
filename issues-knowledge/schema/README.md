@@ -24,6 +24,7 @@ permisos, outbox y audit log viven allí. Un tenant tiene su propia base; no hay
 | 7 | Automatización e IA | `automation_rule`, `automation_run`, `ai_suggestion` | F2 |
 | 8 | Extensión de releases (schema `issues_releases`) | `product`, `component`, `release`, `release_issue` | Solo software |
 | 9–15 | Lógica | Utilidades (`fn_rank_between`, `fn_custom_fields_error`), autorización (`fn_can`, `fn_can_read`), garantías del issue, plantillas (`fn_apply_template`, `fn_publish_workflow_version`), motor (`fn_transition`, `fn_available_transitions`), comandos (`fn_create_issue`, `fn_assign`, `fn_set_reviewer`, `fn_comment`, `fn_relate`, `fn_issue_relations`, `fn_search`, `fn_move_to_team`), ciclos (`fn_start_cycle`, `fn_close_cycle`) | — |
+| 16b | Proyectos | `fn_can_read_team`, `fn_can_read_project`; al menos un equipo por proyecto; un issue suma su equipo al proyecto | F2 |
 | 16 | Vistas | `v_issue`, `v_blocked_issue`, `v_category_interval`, `v_issue_flow_time`, `v_team_cycle_time`, `v_cycle_summary` | — |
 | 17 | Plantillas de referencia | `software` (T01–T14) e `internal_request` (R01–R09), como datos | — |
 
@@ -93,7 +94,9 @@ Resultado esperado (verificado el 2026-12-22 en PostgreSQL 16):
   cerrado con comprometido 2, agregado 1, completado 1, arrastrado 2 y el ciclo 2 recibe 2;
   intervalos backlog, unstarted, started, started, completed y lead ≥ cycle; guardas
   `ASSIGNEE_NOT_IN_TEAM`, `TEMPLATE_FIELDS_REQUIRED`, `CYCLE_ISSUE_ALREADY_PLANNED`, `CYCLE_CLOSED`,
-  `CYCLE_TEAM_MISMATCH` y `MILESTONE_PROJECT_MISMATCH`.
+  `CYCLE_TEAM_MISMATCH` y `MILESTONE_PROJECT_MISMATCH`; proyectos: `PROJECT_TEAM_REQUIRED` al crear
+  sin equipo y al quitar el único; un issue de RH suma RH a «Cierre contable» (equipos RH, SOP) con 1
+  aviso; Max no ve «Auditoría interna» (solo LEG, privado) y sí «Cierre contable»; Pia ve ambos.
 - `workflow.sql`: `TRANSITION_NOT_ALLOWED`, `ISSUE_STATE_REQUIRES_TRANSITION`,
   `TRANSITION_FORBIDDEN`, `ISSUE_VERSION_CONFLICT`; Lia ve «accept, cancel, reject, request_info» y
   Max ninguna; el mismo `request_id` dos veces deja una versión y un evento; `REVIEWER_REQUIRED`,
@@ -137,6 +140,7 @@ orden sobre una base limpia.
 | `WORKFLOW_VERSION_IMMUTABLE`, `WORKFLOW_INVALID`, `VALIDATOR_UNKNOWN` | Versiones publicadas inmutables; workflow válido; solo catálogo |
 | `CYCLE_ISSUE_ALREADY_PLANNED`, `CYCLE_TEAM_MISMATCH`, `CYCLE_CLOSED`, `CYCLE_NOT_PLANNED`, `CYCLE_NOT_ACTIVE` | Un ciclo abierto por issue; ciclos del equipo; ciclo cerrado inmutable |
 | `RELEASE_ISSUE_NOT_DONE`, `RELEASE_IMMUTABLE`, `RELEASE_APPROVAL_DENIED`, `RELEASE_NOT_APPROVED` | Releases solo con issues terminados, liberados con permiso, inmutables después |
+| `PROJECT_TEAM_REQUIRED` | Un proyecto pertenece al menos a un equipo (restricción diferida) |
 | `TEAM_NOT_FOUND`, `TEMPLATE_NOT_FOUND`, `RANK_ORDER` | Referencias y orden fraccional |
 
 Los códigos de plataforma (`AUDIT_APPEND_ONLY`, `ROLE_NOT_ALLOWED_FOR_EXTERNAL`, …) están en
@@ -163,6 +167,7 @@ Los códigos de plataforma (`AUDIT_APPEND_ONLY`, `ROLE_NOT_ALLOWED_FOR_EXTERNAL`
   producción la construye un consumidor del outbox. Tampoco están las políticas ejecutándose (avisos,
   cierre por plazo), el reloj de SLA (minutos laborables con calendario y feriados) ni la foto diaria.
 - **Migración de workflow:** publicar una versión que retira estados no mapea ni migra los issues.
+- **Producto en el issue** fuera de los releases, **jerarquía de equipos** e **issues recurrentes**.
 - **Proyecto en curso automático** al iniciar su primer issue, y avance de proyectos e iniciativas.
 - **Búsqueda:** usa la configuración `spanish` sin `unaccent` y no indexa comentarios.
 - **Reglas, IA y agentes:** las tablas existen; el motor de reglas, los embeddings y los límites de

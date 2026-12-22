@@ -177,6 +177,10 @@ tablas marcadas `[F2]` en el esquema existen desde el inicio aunque la pantalla 
 
 ## 6. Por profundizar
 
+- **Jerarquía de equipos** (un área con subequipos): herencia de miembros, vistas y métricas.
+- **Issues recurrentes:** generar un issue por período con su fecha.
+- **Producto en el issue:** clasificar por producto o componente fuera de los releases, y que la
+  plantilla de software lo exija.
 - **Flujos entre áreas:** ¿una solicitud que genera trabajo en otro equipo es una relación o un
   sub-issue en otro equipo?
 - **Plantillas de incidente y cambio:** workflows de referencia con sus validadores.

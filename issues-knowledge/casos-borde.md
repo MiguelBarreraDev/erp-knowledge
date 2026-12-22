@@ -101,3 +101,17 @@ enlazado y en [patrones.md](patrones.md). Los marcados con ✔ los prueba
 | Issue cancelado | No cuenta en throughput ni en lead time; se cuenta aparte |
 | SLA de un issue que espera información | Reloj pausado mientras espera |
 | Cambio de prioridad con SLA corriendo | Objetivo recalculado desde la creación, registrado |
+
+## Contenedores
+
+| Situación | Tratamiento esperado |
+|---|---|
+| ✔ Crear un proyecto sin equipo | Rechazado (`PROJECT_TEAM_REQUIRED`): se declara al menos uno al crearlo |
+| ✔ Quitar el único equipo de un proyecto | Rechazado (`PROJECT_TEAM_REQUIRED`) |
+| ✔ Agregar a un proyecto un issue de un equipo que no participa | El equipo se suma al proyecto, con aviso; el issue no cambia de equipo |
+| ✔ Proyecto de un equipo privado | Solo lo ve quien puede ver alguno de sus equipos |
+| Un «proyecto» que nunca termina | Es un equipo mal nombrado: se convierte en equipo |
+| Dos contenedores en una tabla, distinguidos por una categoría que oculta campos | Se separan en entidades con funciones propias |
+| Una iniciativa con un solo proyecto | No se crea: es un nivel vacío |
+| Una parte del proyecto necesita responsable, fecha y salud propios | Pasa a ser otro proyecto; el original, iniciativa |
+| Falla reportada en un producto cuya causa está en un servicio compartido | Issue en el equipo del servicio con relación «causa»; el original queda bloqueado por él, en su equipo |

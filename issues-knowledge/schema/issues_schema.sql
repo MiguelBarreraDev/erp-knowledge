@@ -1529,6 +1529,60 @@ SELECT c.id AS cycle_id, c.team_id, c.number, c.status,
 FROM cycle c LEFT JOIN cycle_issue ci ON ci.cycle_id = c.id LEFT JOIN issue i ON i.id = ci.issue_id
 GROUP BY c.id;
 
+-- =============================================================================
+-- 16b. LÓGICA: proyectos (contenedor temporal que cruza equipos; el equipo es el hogar del issue)
+-- =============================================================================
+-- Un proyecto pertenece al menos a un equipo desde que nace y nunca se queda sin ninguno.
+-- Restricción diferida: el proyecto y su primer equipo se crean en la misma transacción.
+CREATE FUNCTION trg_project_needs_team() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_project uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'project' THEN v_project := NEW.id; ELSE v_project := OLD.project_id; END IF;
+  IF EXISTS (SELECT 1 FROM project WHERE id = v_project)
+     AND NOT EXISTS (SELECT 1 FROM project_team WHERE project_id = v_project) THEN
+    RAISE EXCEPTION 'PROJECT_TEAM_REQUIRED: un proyecto pertenece al menos a un equipo';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER project_needs_team AFTER INSERT ON project
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_project_needs_team();
+CREATE CONSTRAINT TRIGGER project_team_last AFTER DELETE ON project_team
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trg_project_needs_team();
+
+-- Un issue entra a un proyecto solo si su equipo participa; si no participa, se suma, con aviso
+-- (evento) a los responsables. El issue no se mueve de equipo.
+CREATE FUNCTION trg_issue_project_team() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.project_id IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM project_team WHERE project_id = NEW.project_id AND team_id = NEW.team_id) THEN
+    INSERT INTO project_team(project_id, team_id) VALUES (NEW.project_id, NEW.team_id);
+    PERFORM platform.fn_emit('issues.EquipoSumadoAProyecto', 'project', NEW.project_id,
+                             jsonb_build_object('team_id', NEW.team_id, 'by_issue_id', NEW.id),
+                             fn_actor_type(platform.fn_current_member()));
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER issue_project_team AFTER INSERT OR UPDATE OF project_id, team_id ON issue
+  FOR EACH ROW EXECUTE FUNCTION trg_issue_project_team();
+
+-- ¿Puede ver el proyecto? Si puede ver al menos uno de sus equipos. Los issues de un equipo
+-- privado dentro del proyecto siguen la regla de fn_can_read (acceso indirecto).
+CREATE FUNCTION fn_can_read_team(p_member uuid, p_team uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM team t JOIN platform.member m ON m.id = p_member
+    WHERE t.id = p_team AND m.status = 'active'
+      AND ((t.visibility = 'public' AND m.type <> 'external' AND EXISTS (
+              SELECT 1 FROM platform.role_assignment ra JOIN platform.role_permission rp ON rp.role_id = ra.role_id
+              WHERE ra.member_id = m.id AND rp.permission_code = 'issues.issue.read' AND ra.revoked_at IS NULL
+                AND (ra.expires_at IS NULL OR ra.expires_at > now())
+                AND ra.scope_type IN ('tenant', 'issues.team')))
+           OR fn_can(m.id, 'issues.issue.read', t.id)))
+$$;
+CREATE FUNCTION fn_can_read_project(p_member uuid, p_project uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM project_team pt WHERE pt.project_id = p_project
+                 AND fn_can_read_team(p_member, pt.team_id))
+$$;
+
 -- Cada función resuelve sus tablas en su propio schema, sin depender del search_path de quien llama
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

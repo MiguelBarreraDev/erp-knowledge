@@ -48,7 +48,9 @@ Por a quién le importa el trabajo, no por tipo de objeto.
 | Organización | Proyectos, Iniciativas, Métricas, Equipos, Administración |
 | Detalle | Panel lateral desde cualquier vista, o página con URL propia (`SOP-1024`) |
 
-Un usuario en varios equipos los ve como entradas separadas. La organización solo muestra lo que sus
+Un usuario en varios equipos los ve como entradas separadas. Los equipos van como árbol en la
+navegación porque son permanentes y se trabaja dentro de ellos a diario; los proyectos van como lista
+de los que el usuario sigue o son de sus equipos, porque cruzan equipos y terminan. La organización solo muestra lo que sus
 permisos le dejan leer; Administración aparece solo para quien la puede usar.
 
 ---

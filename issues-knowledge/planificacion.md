@@ -7,45 +7,151 @@ planificación; el issue solo es referenciado
 
 ## Índice
 
-1. [Dos ejes](#dos-ejes)
-2. [Backlog y orden](#backlog-y-orden)
-3. [Ciclos](#ciclos)
-4. [Proyectos, hitos e iniciativas](#proyectos-hitos-e-iniciativas)
-5. [Releases](#releases)
-6. [Estimación y capacidad](#estimación-y-capacidad)
-7. [Referentes y fuentes](#referentes-y-fuentes)
+1. [Contenedores](#contenedores)
+2. [Relaciones obligatorias](#relaciones-obligatorias)
+3. [Niveles y la épica](#niveles-y-la-épica)
+4. [Backlog y orden](#backlog-y-orden)
+5. [Ciclos](#ciclos)
+6. [Proyectos, hitos e iniciativas](#proyectos-hitos-e-iniciativas)
+7. [Releases](#releases)
+8. [Estimación y capacidad](#estimación-y-capacidad)
+9. [Referentes y fuentes](#referentes-y-fuentes)
 
 ---
 
-## Dos ejes
+## Contenedores
 
-El issue se agrupa por resultado (iniciativa, proyecto, hito) y por tiempo o entrega (ciclo,
-release). Ningún eje es obligatorio, y moverse en uno no afecta al otro ni al estado.
+Las herramientas usan las mismas palabras para cosas distintas: en Jira un «proyecto» es un contenedor
+permanente, casi un equipo; en Linear es un esfuerzo con fecha de fin; en ClickUp un «space» es un
+área. Mezclar referentes mezcla conceptos. Se ordena separando tres preguntas, una por contenedor
+([patrones.md › 20](patrones.md#20-cada-contenedor-responde-una-sola-pregunta-y-es-una-entidad-propia)):
 
-```mermaid
-flowchart TB
-  subgraph Resultado
-    INI[Iniciativa] --> PRO[Proyecto] --> HIT[Hito]
-  end
-  subgraph Tiempo
-    CIC[Ciclo]
-    REL[Release]
-  end
-  PRO --> ISS[Issue]
-  HIT --> ISS
-  CIC --> ISS
-  REL --> ISS
-  ISS --> SUB[Sub-issue · un nivel]
-```
+| Pregunta | Contenedor | Vida |
+|---|---|---|
+| ¿De quién es el trabajo y con qué proceso? | **Equipo** | Permanente: es dueño |
+| ¿Para qué resultado es? | **Proyecto**, **iniciativa** | Temporal: se completa o se cancela |
+| ¿Cuándo se hace o se entrega? | **Ciclo**, **release** | Ventana de tiempo |
 
-| Relación | Regla |
+El workspace es la frontera de todo: la organización, es decir, el tenant
+([plataforma-knowledge](../plataforma-knowledge/identidad-y-tenants.md)).
+
+| Contenedor | Qué es | Qué tiene y qué hace | Qué no tiene |
+|---|---|---|---|
+| Workspace | La organización (tenant) | Miembros, roles, catálogos base, plantillas, auditoría | Issues directos |
+| Equipo | Grupo de personas dueño de un tipo de trabajo | Miembros con rol, workflow, clave (`SOP-12`), triage, backlog, tablero, ciclos, SLA, visibilidad, vistas | Fecha de fin |
+| Proyecto | Esfuerzo con un resultado y fecha de fin | Responsable, equipos participantes, fechas, hitos, salud declarada, avance, actualizaciones | Workflow ni miembros propios: usa los de los equipos de sus issues |
+| Hito | Etapa con fecha dentro de un proyecto | Subconjunto de issues del proyecto, fecha objetivo | Vida fuera del proyecto |
+| Iniciativa | Objetivo de negocio de mediano plazo | Proyectos agrupados, responsable, horizonte, avance y salud agregados | Issues directos |
+| Ciclo | Ventana de tiempo de un equipo | Compromiso, alcance agregado, arrastrados, resumen | Issues de otros equipos |
+| Release | Lo que se despliega junto (extensión de software) | Versión, producto o componente, issues incluidos, aprobación | Estado de los issues |
+| Issue | La unidad de trabajo | Todo lo del detalle; vive en un equipo | — |
+
+**La regla que ordena todo:** el equipo es el hogar del issue; el proyecto es una agrupación con vida
+propia. Un issue sin equipo no existe; un issue sin proyecto es lo normal (bugs, soporte,
+mantenimiento).
+
+**Tres preguntas para decidir qué es un grupo de trabajo:**
+
+1. ¿Termina algún día? Si no, es un equipo; si sí, es un proyecto.
+2. ¿Tiene su propio proceso (pasos, triage, SLA)? Entonces es un equipo.
+3. ¿Junta trabajo de varios equipos hacia un resultado? Entonces es un proyecto o una iniciativa.
+
+**Palabras que conviene no agregar como contenedores:**
+
+| Palabra | Qué suele ser | Cómo se resuelve |
+|---|---|---|
+| Space, área | Lo mismo que un equipo | Una sola palabra: equipo. Un área con subáreas es una jerarquía de equipos (como Linear y Asana) |
+| Departamento | Estructura de la organización | Vive en RRHH; si trabaja issues, es un equipo |
+| Grupo de personas sin trabajo propio («líderes») | Conjunto para permisos o menciones | Concepto de plataforma, no contenedor de issues |
+| Producto | Algo que se construye y mantiene indefinidamente | Catálogo para clasificar issues, armar releases y reportar; no es dueño del trabajo |
+| Proyecto que nunca termina («Soporte») | Un equipo mal nombrado | Se convierte en equipo |
+| Épica | Depende de la herramienta | Ver [Niveles y la épica](#niveles-y-la-épica) |
+
+**Equipo y producto.** Si cada producto tiene su propio grupo de personas y su propio proceso, hay un
+equipo por producto (puede llevar el mismo nombre). Si las mismas personas atienden varios productos,
+el equipo es uno y el producto es un dato del issue.
+
+**Un servicio compartido** (un componente que usan varios productos) es un producto con su propio
+equipo dueño, porque su mantenimiento no termina. Construirlo es un proyecto de ese equipo; integrarlo
+en cada producto que lo consume es un proyecto aparte, con los dos equipos y su propia fecha. Una falla
+que un usuario reporta en el producto consumidor entra al triage del equipo del consumidor; si la causa
+está en el servicio, se crea un issue en el equipo del servicio con la relación «causa» y el original
+queda bloqueado por él, sin moverse.
+
+**Trabajo por períodos.** «Cada período con su fecha» puede ser tres cosas distintas:
+
+| Si es… | Se modela como |
 |---|---|
-| Issue → proyecto | Cero o uno |
-| Issue → hito | Cero o uno, del mismo proyecto (`MILESTONE_PROJECT_MISMATCH`) |
-| Issue → ciclo | A lo sumo uno planificado o activo; el historial guarda los anteriores |
-| Issue → release | Cero o varios: una corrección viaja en otro release |
-| Proyecto → iniciativa | Cero o varias |
-| Proyecto → equipos | Uno o varios |
+| Trabajo que se repite (un reporte mensual) | Issue recurrente: cada período genera un issue nuevo con su fecha |
+| Etapas de un trabajo largo | Hitos del proyecto, o sub-issues con fecha límite |
+| Una meta medida por período («reducir los tickets un 10 % al mes») | Objetivo con resultados medibles (OKR): iniciativa o módulo de objetivos, no issues |
+
+---
+
+## Relaciones obligatorias
+
+| Relación | Cardinalidad | ¿Obligatoria? | En el esquema |
+|---|---|---|---|
+| Issue → equipo | Exactamente 1 | Sí: sin equipo no hay workflow, triage ni permisos | `issue.team_id NOT NULL` |
+| Issue → proyecto | 0 o 1 | No | `issue.project_id` |
+| Issue → hito | 0 o 1, del proyecto del issue | No | `MILESTONE_PROJECT_MISMATCH` |
+| Issue → ciclo | A lo sumo uno abierto, del mismo equipo | No | `CYCLE_ISSUE_ALREADY_PLANNED`, `CYCLE_TEAM_MISMATCH` |
+| Issue → release | 0 o varios | No | `release_issue` (extensión) |
+| Issue → producto | 0 o 1 | No en el núcleo; la plantilla de software puede exigirlo | Por hacer |
+| Proyecto → equipos | 1 o más, declarado al crearlo | Sí | `PROJECT_TEAM_REQUIRED` |
+| Proyecto → responsable | Exactamente 1 persona | Sí | `project.owner_id NOT NULL` |
+| Proyecto → iniciativa | 0 o más | No | `initiative_project` |
+| Hito → proyecto | Exactamente 1 | Sí | `milestone.project_id NOT NULL` |
+| Ciclo → equipo | Exactamente 1 | Sí | `cycle.team_id NOT NULL` |
+| Persona → equipo | Muchos a muchos, con un rol por equipo | — | `role_assignment` con alcance `issues.team` |
+
+- **Equipo con issues y sin proyectos:** sí, y es lo más común.
+- **Proyecto con issues y sin equipos:** no puede existir. Cada issue trae su equipo y el proyecto
+  declara al menos uno desde que nace, aunque todavía no tenga issues.
+- **Un issue solo entra a un proyecto si su equipo participa.** Si se agrega un issue de otro equipo,
+  ese equipo pasa a participar, con un aviso (`issues.EquipoSumadoAProyecto`).
+- **Visibilidad:** un proyecto se ve si el usuario puede ver al menos uno de sus equipos
+  (`fn_can_read_project`); los issues de un equipo privado dentro del proyecto siguen la regla de
+  acceso indirecto.
+- Un proyecto que cruza equipos aparece en la sección de proyectos de cada equipo participante; cada
+  issue se sigue trabajando en el tablero de su equipo, con su workflow.
+
+---
+
+## Niveles y la épica
+
+«Épica» significa cosas distintas en cada herramienta. Así se alinean los niveles:
+
+| Nivel | Esta base | Linear | Jira | GitHub | Azure DevOps | Asana | SAFe |
+|---|---|---|---|---|---|---|---|
+| Objetivo de negocio | Iniciativa | Initiative | Initiative (Plans) | — | Epic | Goal / Portfolio | Epic (portafolio) |
+| Resultado con fecha y responsable | Proyecto | Project | Epic | Issue tipo Epic o Project | Feature | Project | Feature |
+| Etapa con fecha | Hito | Project milestone | Version | Milestone | Iteration | Milestone | PI |
+| Trabajo entregable | Issue | Issue | Story / Task | Issue | User Story | Task | Story |
+| Descomposición | Sub-issue | Sub-issue | Sub-task | Sub-issue | Task | Subtask | Task |
+
+La épica de Jira es el proyecto de esta base: no hace falta una entidad «épica» aparte. Agregarla
+crea dos contenedores que hacen lo mismo. Si el equipo dice «épica» por costumbre, va al glosario como
+sinónimo; en la interfaz se usa una sola palabra.
+
+**Cómo se organiza por dentro un proyecto grande:**
+
+| Si lo que se quiere agrupar… | Se usa |
+|---|---|
+| Es una etapa con fecha dentro del proyecto | Hito |
+| Es un entregable de un equipo que se parte en piezas y termina en uno o dos ciclos | Issue padre con sub-issues |
+| Son varios entregables en paralelo, cada uno con responsable, fecha y salud propios | Varios proyectos bajo una iniciativa |
+
+**Cuándo subir de nivel:** si una parte necesita su propio responsable, su fecha y su reporte de
+salud, es otro proyecto, y lo que era proyecto pasa a ser iniciativa. **Cuándo no:** una iniciativa
+nombra un objetivo de negocio, escrito como resultado; si se llama como un entregable («Integración
+X»), suele ser un proyecto disfrazado. Se empieza siempre por proyecto y se crea una iniciativa solo
+cuando dos o más proyectos se quieren seguir juntos; una iniciativa con un solo proyecto es un nivel
+vacío.
+
+**Por qué no más niveles:** GitHub permite hasta 8 niveles de sub-issues, pero cada nivel complica el
+avance, los permisos y los reportes. Con iniciativa, proyecto, hito, issue y un nivel de sub-issue se
+cubre lo de Jira (épica, historia, subtarea) más el nivel estratégico.
 
 ---
 
@@ -89,8 +195,8 @@ recibido del anterior y velocidad si se estima. Es para la retrospectiva, no par
 
 ## Proyectos, hitos e iniciativas
 
-**Proyecto:** responsable, equipos, fecha de inicio y objetivo, resultado esperado y ciclo de vida
-propio.
+**Proyecto:** responsable, al menos un equipo desde que nace, fecha de inicio y objetivo, resultado
+esperado y ciclo de vida propio.
 
 | Estado | Significado |
 |---|---|

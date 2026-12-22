@@ -191,3 +191,14 @@ ya registra cada cambio de categoría; aunque haya un solo equipo, el issue ya t
 - el sprint o el release como campo del issue;
 - historial que no registra valor anterior, valor nuevo y actor;
 - un núcleo que conoce el dominio de su primer cliente.
+
+## 20. Cada contenedor responde una sola pregunta y es una entidad propia
+
+El equipo responde de quién es el trabajo; el proyecto y la iniciativa, para qué resultado; el ciclo y
+el release, cuándo. Cada uno es una tabla con su ciclo de vida y sus funciones. El issue vive siempre en
+un equipo; el proyecto lo agrupa sin moverlo y pertenece al menos a un equipo. Detalle en
+[planificacion.md › Contenedores](planificacion.md#contenedores).
+
+**Por qué:** una sola tabla con una «categoría» que oculta campos es la señal clásica de dos conceptos
+mezclados. Si un contenedor no trae funciones propias (salud, hitos, cierre, cruzar equipos), la gente
+usa el más simple y el otro queda vacío. Un proyecto permanente es un equipo mal nombrado.

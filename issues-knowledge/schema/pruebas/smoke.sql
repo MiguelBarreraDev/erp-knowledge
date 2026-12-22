@@ -111,7 +111,9 @@ UPDATE issue SET type_id = (SELECT id FROM issue_type WHERE team_id = prueba.t('
                  custom_fields = '{}'
 WHERE id = :'s2';
 INSERT INTO cycle(team_id, number, starts_on, ends_on) VALUES (prueba.t('RH'), 1, '2026-12-07', '2026-12-21');
-INSERT INTO project(name, owner_id) VALUES ('Cierre contable', prueba.m('lia')), ('Portal de pagos', prueba.m('lia'));
+WITH p AS (INSERT INTO project(name, owner_id)
+           VALUES ('Cierre contable', prueba.m('lia')), ('Portal de pagos', prueba.m('lia')) RETURNING id)
+INSERT INTO project_team(project_id, team_id) SELECT id, prueba.t('SOP') FROM p;
 INSERT INTO milestone(project_id, name, target_on)
 SELECT id, 'Piloto', '2027-02-01' FROM project WHERE name = 'Cierre contable';
 SELECT 'Asignar a Pia, que no trabaja en SOP' AS caso,
@@ -139,3 +141,21 @@ SELECT 'Hito de un proyecto distinto al del issue',
        pg_temp.falla(format('UPDATE issues.issue SET project_id = (SELECT id FROM issues.project WHERE name = %L),
                                     milestone_id = (SELECT id FROM issues.milestone WHERE name = %L) WHERE id = %L',
                             'Portal de pagos', 'Piloto', :'b3'));
+
+\echo '== 9. Proyectos: al menos un equipo; un issue de otro equipo lo suma; se ven por sus equipos'
+SELECT 'Proyecto sin equipo' AS caso,
+       pg_temp.falla('SET CONSTRAINTS ALL IMMEDIATE; INSERT INTO issues.project(name, owner_id) VALUES (''Huérfano'', prueba.m(''lia''))') AS resultado
+UNION ALL
+SELECT 'Quitar el único equipo de un proyecto',
+       pg_temp.falla(format('SET CONSTRAINTS ALL IMMEDIATE; DELETE FROM issues.project_team WHERE project_id = (SELECT id FROM issues.project WHERE name = %L)',
+                            'Portal de pagos'));
+UPDATE issue SET project_id = (SELECT id FROM project WHERE name = 'Cierre contable') WHERE id = :'s2';
+SELECT string_agg(t.key, ', ' ORDER BY t.key) AS equipos_de_cierre_contable,
+       (SELECT count(*) FROM platform.outbox WHERE event_type = 'issues.EquipoSumadoAProyecto') AS avisos
+FROM project_team pt JOIN team t ON t.id = pt.team_id
+WHERE pt.project_id = (SELECT id FROM project WHERE name = 'Cierre contable');
+WITH p AS (INSERT INTO project(name, owner_id) VALUES ('Auditoría interna', prueba.m('pia')) RETURNING id)
+INSERT INTO project_team(project_id, team_id) SELECT id, prueba.t('LEG') FROM p;
+SELECT q.name AS proyecto, fn_can_read_project(prueba.m('max'), q.id) AS max_lo_ve,
+       fn_can_read_project(prueba.m('pia'), q.id) AS pia_lo_ve
+FROM project q WHERE q.name IN ('Cierre contable', 'Auditoría interna') ORDER BY q.name;

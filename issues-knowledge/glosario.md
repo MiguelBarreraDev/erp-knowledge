@@ -34,6 +34,11 @@ se usan los términos en inglés de la columna «Código».
 
 - **Backlog:** issues en `unstarted` de un equipo, en orden explícito.
 - **Ciclo:** ventana fija de un equipo; compromiso, alcance agregado y arrastrados.
+- **Workspace:** la organización; en el ERP, el tenant.
+- **Épica:** en Jira, lo que aquí es un proyecto; en Azure DevOps y SAFe, lo que aquí es una
+  iniciativa. Ver [planificacion.md › Niveles](planificacion.md#niveles-y-la-épica).
+- **Producto:** algo que se construye y mantiene sin fin; catálogo para clasificar y armar releases,
+  no dueño del trabajo.
 - **Proyecto, hito, iniciativa:** resultado con fechas y salud; punto de control; objetivo que agrupa
   proyectos.
 - **Release:** lo que se despliega junto (extensión de software).
@@ -62,7 +67,7 @@ se usan los términos en inglés de la columna «Código».
 | Relación | `issue_relation` | Issue link | Relation | Linked / sub-issue | Related record |
 | Sub-issue | `parent_id` | Subtask | Sub-issue | Sub-issue | Child task |
 | Ciclo | `cycle` | Sprint | Cycle | Iteration (Projects) | Sprint (Agile) |
-| Proyecto | `project` | Epic | Project | Milestone (aproximado) | Project |
+| Proyecto | `project` | Epic | Project | Issue tipo Epic o Project | Project |
 | Iniciativa | `initiative` | Initiative (Plans) | Initiative | — | Portfolio |
 | Release | `release` | Version / Release | — | Release | Release |
 | SLA | `sla_policy` | SLA (JSM) | SLA | — | SLA |

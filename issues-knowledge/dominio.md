@@ -165,6 +165,7 @@ en [plataforma › eventos](../plataforma-knowledge/eventos-y-operacion.md#contr
 | `RelacionCreada` / `RelacionEliminada` | Relación | Vínculo; si es bloqueo, bloquea o desbloquea | Assignee del bloqueado |
 | `ComentarioAgregado` | Comentario | Comentario o mención | Participantes, mencionados con acceso |
 | `WatcherAgregado` | Issue | Nuevo seguidor | — |
+| `EquipoSumadoAProyecto` | Proyecto (planificación) | Un issue de otro equipo entró al proyecto | Responsable del proyecto, líder del equipo sumado |
 
 Los eventos con motivo lo guardan siempre: es lo que explica el historial seis meses después. Los
 despliegues son eventos de la extensión de releases, no del issue.

@@ -15,7 +15,7 @@ y [pos-knowledge](../pos-knowledge/README.md), y sigue sus mismas reglas. Lo tra
 | Archivo | Para qué sirve | Léelo cuando… |
 |---|---|---|
 | [mapa.md](mapa.md) | Capas en orden de dependencia, menús, equivalencias con el mercado, orden de construcción, MVP y fases | Empiezas, o necesitas ubicar algo en el todo |
-| [patrones.md](patrones.md) | Diecinueve decisiones de diseño reutilizables y su porqué | Tomas una decisión de arquitectura o revisas un diseño |
+| [patrones.md](patrones.md) | Veinte decisiones de diseño reutilizables y su porqué | Tomas una decisión de arquitectura o revisas un diseño |
 | [dominio.md](dominio.md) | Aggregates, invariantes y políticas, casos de uso, eventos, context map, permisos del módulo | Diseñas el modelo, un comando o un evento |
 | [plantillas.md](plantillas.md) | Núcleo genérico, los cuatro arquetipos, qué trae una plantilla, convivencia con otros módulos | Abres el producto a un área nueva |
 | [workflow.md](workflow.md) | Anatomía de transición, matriz T01–T14, resoluciones, fechas derivadas, reglas del motor, políticas, casos especiales, versionado | Tocas estados, transiciones o automatismos del ciclo de vida |
