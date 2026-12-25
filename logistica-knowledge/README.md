@@ -50,6 +50,8 @@ y sigue sus mismas reglas.
 
 - **pos-knowledge:** el POS publica salidas de stock con una clave única y esta base las convierte en
   movimientos valorizados ([patrones.md › 14](patrones.md#14-los-canales-consumen-stock-el-inventario-es-el-dueño)).
+- **plataforma-knowledge:** identidad, tenants, roles con alcance, eventos y audit log comunes a todo
+  el ERP ([README](../plataforma-knowledge/README.md)).
 - **hr-knowledge:** comparte patrones (saldos derivados de un libro mayor, lo hecho no se edita, las
   garantías viven en la base, nadie se aprueba a sí mismo, migraciones expand / contract).
 

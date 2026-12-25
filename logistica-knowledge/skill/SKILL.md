@@ -6,7 +6,7 @@ description: Conocimiento de logística profesional (inventario, kardex, valoriz
 # Logística
 
 La fuente de verdad es la base de conocimiento `logistica-knowledge` (por defecto en
-`~/dev/erp-knowledge/logistica-knowledge`). Antes de responder o diseñar, lee solo el archivo que el tema necesita:
+`~/dev/knowledge/erp-knowledge/logistica-knowledge`). Antes de responder o diseñar, lee solo el archivo que el tema necesita:
 
 | Tema | Archivo |
 |---|---|

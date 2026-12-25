@@ -5,7 +5,7 @@ description: Conocimiento de punto de venta profesional (caja, sesiones y cierre
 
 # Punto de venta
 
-La fuente de verdad es la base de conocimiento `pos-knowledge` (por defecto en `~/dev/erp-knowledge/pos-knowledge`).
+La fuente de verdad es la base de conocimiento `pos-knowledge` (por defecto en `~/dev/knowledge/erp-knowledge/pos-knowledge`).
 Antes de responder o diseñar, lee solo el archivo que el tema necesita:
 
 | Tema | Archivo |
